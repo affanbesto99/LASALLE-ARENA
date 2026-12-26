@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LASALLE ARENA</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;font:bold 16px monospace;color:#fff}
+canvas{display:block;touch-action:none}
+h1{margin:0;font-size:min(9vw,48px);color:#ffd23f;text-shadow:4px 4px #000}
+button{font:bold 1.1rem monospace;padding:10px 18px;border:3px solid #fff;background:#27407a;color:#fff;cursor:pointer;margin:4px}
+#start{background:#2fbf5b;font-size:1.5rem}
+#boost{position:fixed;right:16px;bottom:16px}
+#menu{display:none;position:fixed;inset:0;overflow:auto;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,20,50,.96);text-align:center;padding:16px;box-sizing:border-box}
+#auth{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;overflow:auto;padding:18px;background:rgba(10,20,50,.97);box-sizing:border-box}
+#authCard{width:min(440px,100%);box-sizing:border-box;border:4px solid #fff;background:#172b55;padding:22px;box-shadow:8px 8px #000;text-align:center}
+#authCard h2{color:#ffd23f}
+#authCard input{display:block;width:100%;box-sizing:border-box;margin:8px 0 12px;padding:12px;border:3px solid #fff;background:#0d1832;color:#fff;font:bold 16px monospace}
+#authCard button{width:100%;margin:6px 0}
+#authMsg{min-height:22px;color:#ffd23f;font-size:13px}
+.authCheck{display:flex;align-items:center;justify-content:center;gap:10px;border:2px solid #fff;padding:10px;margin:12px 0;font-size:14px}
+.authNote{font-size:11px;line-height:1.4;color:#cbd5e1}
+#logout{position:fixed;right:12px;top:12px;z-index:5;background:#8b2525;font-size:13px}
+#leaderboardPanel{display:none;width:min(760px,94vw);max-height:42vh;overflow:auto;background:#101d3b;border:3px solid #ffd23f;padding:10px;box-sizing:border-box}
+#leaderboardPanel h2{color:#ffd23f;margin:6px}
+.leaderGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.leaderCard{background:#1b315c;border:2px solid #8296c4;padding:8px;text-align:left}
+.leaderCard h3{margin:4px 0 8px;color:#ffd23f;font-size:15px}
+.leaderRow{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #52678f;padding:5px 0;font-size:12px}
+.leaderRow span:last-child{white-space:nowrap;color:#9ff0ae}
+</style>
+</head>
+<body>
+
+<div id="auth">
+ <div id="authCard">
+  <h1>LASALLE ARENA</h1>
+  <h2 id="authTitle">CREATE ACCOUNT</h2>
+  <input id="authUser" maxlength="20" placeholder="Username">
+  <input id="authPass" type="password" placeholder="Password (at least 8 characters)">
+  <label class="authCheck"><input id="humanCheck" type="checkbox" style="width:20px;height:20px"> I'm not a robot</label>
+  <button id="authSubmit">CREATE ACCOUNT</button>
+  <button id="authSwitch">I already have an account — LOG IN</button>
+  <div style="margin:8px;color:#ffd23f">OR</div>
+  <button id="googleBtn">CONTINUE WITH GOOGLE</button>
+  <button id="appleBtn">CONTINUE WITH APPLE</button>
+  <div id="authMsg">Accounts are saved in this browser.</div>
+  <p class="authNote">Google/Apple and real CAPTCHA need secure provider setup. Never reuse an important password here.</p>
+ </div>
+</div>
+
+<canvas id="c"></canvas>
+<button id="boost">BOOST (R)</button>
+<button id="logout" style="display:none">LOG OUT</button>
+
+<div id="menu">
+ <h1>LASALLE ARENA</h1>
+ <div id="info">ENDLESS MODE<br>Survive as long as you can. Collect books for points.<br>No revives: if a teacher catches you, GAME OVER.<br>Move: WASD, arrows or drag. Boost: R</div>
+ <button id="leaderboardToggle">LEADERBOARD</button>
+ <div id="leaderboardPanel"></div>
+ <button id="start">START ENDLESS</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const c=$('c'),g=c.getContext('2d');
+const W=2400,H=2000,T=40,COLS=W/T,ROWS=H/T;
+const COOLDOWN=40,BOOST_TIME=3;
+
+const STUDENT={skin:'#f1c27d',hair:'#6b3f1d',top:'#1e6fe0',dark:'#1450a8',pants:'#15151c',shoes:'#e8e8e8'};
+const TEACHERS=[
+{name:'Mr. Homework',skin:'#e8b48a',hair:'#222',top:'#c0392b',dark:'#8e2a1f',pants:'#5d4330',shoes:'#222',glasses:true,tie:'#ffd23f',item:'#fff'},
+{name:'Ms. Exam',skin:'#f3c9a5',hair:'#b8b8c8',top:'#8e44ad',dark:'#62307a',pants:'#3b2350',shoes:'#c0392b',glasses:true,bun:true,skirt:true,item:'#e74c3c'},
+{name:'Mr. Detention',skin:'#b98260',hair:'#777',top:'#1f6f4a',dark:'#134a31',pants:'#2b2b35',shoes:'#000',bald:true,mustache:true,tie:'#e67e22',item:'#ffd23f'}
+];
+
+const WALLS=[
+[0,0,2400,20],[0,1980,2400,20],[0,0,20,2000],[2380,0,20,2000],
+[600,20,20,140],[600,300,20,260],[600,700,20,260],[600,1100,20,140],[600,1360,20,60],
+[20,420,580,20],[20,820,580,20],[20,1220,580,20],
+[20,1400,340,20],[520,1400,300,20],[800,1420,20,180],[800,1760,20,220],
+[780,20,20,480],[1580,20,20,480],[780,500,180,20],[1100,500,180,20],[1420,500,180,20],
+[900,660,240,20],[1280,660,220,20],[900,940,240,20],[1280,940,220,20],[900,680,20,260],[1480,680,20,260],
+[1780,20,20,280],[1780,460,20,300],[1780,760,240,20],[2180,760,200,20],
+[1840,780,20,100],[1840,1020,20,280],[1840,1440,20,260],[1840,1840,20,140],
+[1860,1180,520,20],[1860,1580,520,20],
+[1100,1400,120,20],[1340,1400,110,20],[1100,1680,350,20],[1100,1420,20,260],[1430,1420,20,260]
+];
+
+const FLOORS=[
+[0,0,2400,2000,'#8d8680','#9c958e'],
+[20,20,580,1200,'#d9d9d6','#cfcfcb'],
+[1860,1200,520,780,'#d9d9d6','#cfcfcb'],
+[20,1240,580,160,'#eee','#333'],
+[20,1420,780,380,'#b7a08c','#c4ae99'],
+[20,1800,780,180,'#eee','#333'],
+[800,20,780,480,'#caa684','#c29c7a'],
+[920,680,560,260,'#a8323e','#b83c48'],
+[1800,20,580,740,'#c99a4f','#d1a457'],
+[1860,780,520,400,'#7b8794','#86929f'],
+[1120,1420,310,260,'#4f7f43','#588a4b']
+];
+
+const ITEMS=[];
+const put=(type,x,y,w,h)=>ITEMS.push([type,x,y,w,h]);
+for(const [x0,y0] of [[80,100],[80,500],[80,900],[1920,1280],[1920,1680]]){
+ for(let i=0;i<4;i++)for(let j=0;j<3;j++)put('desk',x0+i*120,y0+j*100,40,40);
+}
+for(let i=0;i<4;i++)for(let j=0;j<2;j++)put('canteen',80+i*180,1480+j*160,120,50);
+for(let i=0;i<5;i++)put('counter',40+i*150,1920,120,60);
+for(let i=0;i<4;i++)put('toilet',60+i*120,1240,40,50);
+put('lab',840,120,240,60);put('lab',1200,120,320,60);put('lab',860,300,60,140);put('lab',1040,300,60,140);
+for(let i=0;i<2;i++)for(let j=0;j<2;j++)put('desk',1240+i*140,290+j*110,40,40);
+for(let i=0;i<3;i++)put('shelf',960+i*180,720,100,30);
+put('counter',1080,840,240,40);
+for(let i=0;i<8;i++){put('locker',620,720+i*30,30,30);put('locker',1810,1040+i*30,30,30)}
+for(let i=0;i<10;i++)put('locker',1000+i*40,960,40,30);
+put('bench',1940,880,320,40);put('bench',1940,1040,320,40);
+put('bench',2320,100,40,560);put('goal',2000,20,160,50);put('goal',2000,710,160,50);
+put('sofa',1160,1460,160,50);put('sofa',1360,1500,50,140);put('counter',1180,1600,80,60);
+
+const SOLID=WALLS.concat(ITEMS.map(i=>i.slice(1)));
+
+let running=false,me,teachers=[],books=[],score=0,elapsed=0,boost=0,wait=0,bookTimer=0,message={text:'',time:0},keys={},drag=null,last=0,spawned={};
+
+const SPAWN_MILESTONES=[30,300,600,1200,1800];
+const TEACHER_COUNTS=[1,2,3,5,7];
+
+function menu(){}
+const blocked=(x,y,r)=>x<r||y<r||x>W-r||y>H-r||SOLID.some(d=>x>d[0]-r&&x<d[0]+d[2]+r&&y>d[1]-r&&y<d[1]+d[3]+r);
+
+const FREE=[];
+for(let i=0;i<COLS*ROWS;i++)FREE.push(!blocked(i%COLS*T+T/2,Math.floor(i/COLS)*T+T/2,18));
+const cell=(x,y)=>Math.floor(y/T)*COLS+Math.floor(x/T);
+const centre=i=>({x:i%COLS*T+T/2,y:Math.floor(i/COLS)*T+T/2});
+
+function neighbours(i){
+ const x=i%COLS,y=Math.floor(i/COLS),out=[];
+ for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+  const j=i+dy*COLS+dx;
+  if((dx||dy)&&x+dx>=0&&x+dx<COLS&&y+dy>=0&&y+dy<ROWS&&FREE[j]&&(!dx||!dy||FREE[i+dx]&&FREE[i+dy*COLS]))out.push(j);
+ }
+ return out;
+}
+
+function distances(from){
+ let start=cell(from.x,from.y);
+ if(!FREE[start])start=neighbours(start)[0]??start;
+ const d=new Array(COLS*ROWS).fill(1e9),queue=[start];d[start]=0;
+ for(let q=0;q<queue.length;q++)for(const j of neighbours(queue[q]))
+  if(d[j]>d[queue[q]]+1){d[j]=d[queue[q]]+1;queue.push(j)}
+ return d;
+}
+
+const REACH=distances({x:900,y:1150}),SPOTS=[];
+REACH.forEach((d,i)=>{if(d<1e9)SPOTS.push(centre(i))});
+
+function freeSpot(far){
+ let p;
+ for(let i=0;i<200;i++){
+  p=SPOTS[Math.floor(Math.random()*SPOTS.length)];
+  if(!far||Math.hypot(p.x-me.x,p.y-me.y)>far)break;
+ }
+ return {x:p.x,y:p.y};
+}
+
+function walk(a,dx,dy,r){
+ let moved=false;
+ if(!blocked(a.x+dx,a.y,r)){a.x+=dx;moved=Math.abs(dx)>.5}
+ if(!blocked(a.x,a.y+dy,r)){a.y+=dy;moved=moved||Math.abs(dy)>.5}
+ return moved;
+}
+
+function spawnTeachers(target){
+ while(teachers.length<target){
+  const look=TEACHERS[teachers.length%TEACHERS.length];
+  teachers.push({...freeSpot(900),look,rest:3,dir:0,walked:0});
+ }
+}
+
+function start(){
+ me={x:900,y:1150,dir:0,walked:0};
+ score=0;elapsed=0;boost=0;wait=0;bookTimer=0;
+ message={text:'ENDLESS MODE — RUN!',time:2};
+ teachers=[];spawned={};spawnTeachers(0);
+ books=[];for(let i=0;i<10;i++)books.push(freeSpot());
+ keys={};drag=null;running=true;
+ $('menu').style.display='none';
+ $('start').blur();
+}
+
+function animate(a,dx,dy){
+ const d=Math.hypot(dx,dy);
+ if(d<.3){a.walked=0;return}
+ a.dir=Math.abs(dx)>Math.abs(dy)*.8?(dx<0?1:2):(dy<0?3:0);
+ a.walked+=d;
+}
+
+function useBoost(){if(running&&wait<=0){boost=BOOST_TIME;wait=COOLDOWN}}
+
+function update(dt){
+ elapsed+=dt;wait-=dt;boost-=dt;message.time-=dt;
+
+ // Endless teacher schedule
+ for(let i=0;i<SPAWN_MILESTONES.length;i++){
+  const mark=SPAWN_MILESTONES[i];
+  if(elapsed>=mark&&!spawned[mark]){
+   spawned[mark]=true;
+   spawnTeachers(TEACHER_COUNTS[i]);
+   message={text:`${TEACHER_COUNTS[i]} TEACHER${TEACHER_COUNTS[i]===1?'':'S'} ACTIVE!`,time:2.5};
+  }
+ }
+
+ let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+ let y=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+ if(drag&&!x&&!y){x=drag.x-drag.sx;y=drag.y-drag.sy;if(Math.hypot(x,y)<10)x=y=0}
+ const n=Math.hypot(x,y)||1,speed=(boost>0?380:210)*dt;
+ const mx=me.x,my=me.y;
+ walk(me,x/n*speed,y/n*speed,16);
+ animate(me,me.x-mx,me.y-my);
+
+ const steps=distances(me);
+ for(const t of teachers){
+  t.rest-=dt;
+  if(t.rest>0)continue;
+  const here=cell(t.x,t.y);let next=here;
+  for(const j of neighbours(here))if(steps[j]<steps[next])next=j;
+  const goal=Math.hypot(me.x-t.x,me.y-t.y)<70?me:centre(next);
+  const dx=goal.x-t.x,dy=goal.y-t.y,d=Math.hypot(dx,dy)||1;
+  const v=Math.min((140+Math.min(teachers.length,7)*5)*dt,d);
+  const bx=t.x,by=t.y;
+  walk(t,dx/d*v,dy/d*v,17);
+  animate(t,t.x-bx,t.y-by);
+
+  // NO REVIVES: getting caught ends the game immediately
+  if(Math.hypot(me.x-t.x,me.y-t.y)<30)return finish(t.look.name);
+ }
+
+ books=books.filter(b=>{
+  if(Math.hypot(b.x-me.x,b.y-me.y)>30)return true;
+  score+=100;message={text:'COLLECTED! +100',time:1.5};return false;
+ });
+ bookTimer+=dt;
+ if(bookTimer>4){bookTimer=0;if(books.length<10)books.push(freeSpot(200))}
+}
+
+function finish(catcher){
+ if(!running)return;
+ running=false;
+ const survived=Math.max(0,Math.floor(elapsed));
+ saveLeaderboardResult(survived);
+ let best=0;
+ try{
+  best=Number(localStorage.getItem('lasalleArenaBestEndless_v1'))||0;
+  localStorage.setItem('lasalleArenaBestEndless_v1',Math.max(best,score));
+ }catch(e){}
+ $('info').innerHTML=`<h1 style="color:#ff4d4d">GAME OVER</h1>${safeText(catcher)} caught you!<br>Survival time: ${formatPlayTime(survived)}<br>Score: ${score}<br>Personal best: ${Math.max(best,score)}<br><br>Teacher spawns: 30 sec: 1 · 5 min: 2 · 10 min: 3 · 20 min: 5 · 30 min: 7`;
+ $('start').textContent='PLAY AGAIN';
+ $('menu').style.display='flex';
+ renderLeaderboard();
+}
+
+function sprite(look,x0,y0,u,dir,frame,outline){
+ const side=dir===1||dir===2,back=dir===3,bob=frame%2?-1:0;
+ const r=(x,y,w,h,color)=>{
+  if(dir===2)x=-x-w;
+  g.fillStyle=outline||color;
+  g.fillRect(x0+x*u,y0+y*u,w*u+.5,h*u+.5);
+ };
+ const up=(x,y,w,h,color)=>r(x,y+bob,w,h,color);
+ if(side){
+  if(frame%2){
+   const a=frame===1?look.pants:'#444',b=frame===1?'#444':look.pants;
+   r(-2,3,2,2,a);r(-3,5,2,2,a);r(-4,7,2,1,look.shoes);
+   r(0,3,2,2,b);r(1,5,2,2,b);r(2,7,2,1,look.shoes);
+  }else{r(-1,3,3,4,look.pants);r(-2,7,4,1,look.shoes)}
+ }else{
+  const l=frame===1?1:0,m=frame===3?1:0;
+  r(-3,3,2,4-l,look.pants);r(-3,7-l,2,1,look.shoes);
+  r(1,3,2,4-m,look.pants);r(1,7-m,2,1,look.shoes);
+ }
+ if(side){
+  const swing=frame===1?-2:frame===3?2:0;
+  up(-2,-4,5,7,look.top);up(1,-4,3,3,look.dark);
+  up(-1+swing,-3,2,5,look.dark);up(-1+swing,2,2,1,look.skin);
+  if(look.item)up(-3+swing,1,3,3,look.item);
+ }else{
+  up(-3,-4,6,7,look.top);
+  const l=frame===1?1:0,m=frame===3?1:0;
+  up(-5,-4,2,6-l,look.dark);up(-5,2-l,2,1,look.skin);
+  up(3,-4,2,6-m,look.dark);up(3,2-m,2,1,look.skin);
+  if(back)up(-2,-4,4,3,look.dark);
+  else{
+   if(look.tie)up(-1,-4,2,5,look.tie);
+   else{up(-2,0,4,2,look.dark);up(-2,-4,1,3,'#fff');up(1,-4,1,3,'#fff')}
+   if(look.item)up(3,1,3,3,look.item);
+  }
+ }
+ if(look.skirt)r(-4,1,8,3,look.pants);
+ up(-4,-14,8,1,look.skin);up(-5,-13,10,7,look.skin);up(-4,-6,8,1,look.skin);
+ if(!side){up(-6,-10,1,2,look.skin);up(5,-10,1,2,look.skin)}
+ if(!look.bald){up(-4,-15,8,1,look.hair);up(-5,-14,10,3,look.hair)}
+ if(back){up(-5,-11,10,look.bald?3:5,look.hair);if(!look.bald)up(-4,-6,8,1,look.hair)}
+ else if(side){
+  up(1,-11,4,look.bald?2:4,look.hair);up(-4,-9,2,2,'#000');
+  if(look.glasses){up(-5,-10,4,1,'#333');up(-1,-9,3,1,'#333')}
+  if(look.mustache)up(-6,-7,4,1,'#ddd');
+ }else{
+  up(-5,-11,1,3,look.hair);up(4,-11,1,3,look.hair);
+  if(!look.bald){up(-4,-11,3,1,look.hair);up(2,-11,2,1,look.hair)}
+  up(-3,-9,2,2,'#000');up(1,-9,2,2,'#000');
+  if(look.glasses){up(-4,-10,4,1,'#333');up(0,-10,4,1,'#333');up(-4,-7,4,1,'#333');up(0,-7,4,1,'#333')}
+  if(look.mustache)up(-3,-7,6,1,'#ddd');
+ }
+ if(look.bun)up(back?-2:side?3:-2,-17,4,3,look.hair);
+}
+
+function person(a,look,u){
+ const frame=a.walked?Math.floor(a.walked/16)%4:0;
+ g.fillStyle='rgba(0,0,0,.25)';
+ g.fillRect(a.x-5*u,a.y+7*u,10*u,2*u);
+ for(const [ox,oy] of [[-2,0],[2,0],[0,-2],[0,2]])sprite(look,a.x+ox,a.y+oy,u,a.dir,frame,'#111');
+ sprite(look,a.x,a.y,u,a.dir,frame);
+}
+
+const school=document.createElement('canvas');
+school.width=W;school.height=H;
+
+(function paint(){
+ const m=school.getContext('2d');
+ const box=(x,y,w,h,color)=>{m.fillStyle=color;m.fillRect(x,y,w,h)};
+ const solid=(x,y,w,h,color)=>{box(x,y,w,h,'#24150c');box(x+3,y+3,w-6,h-6,color)};
+ for(const [x,y,w,h,a,b] of FLOORS){
+  box(x,y,w,h,a);
+  for(let i=0;i<w;i+=40)for(let j=0;j<h;j+=40)
+   if((i+j)/40%2)box(x+i,y+j,Math.min(40,w-i),Math.min(40,h-j),b);
+ }
+ m.strokeStyle='#c4161c';m.lineWidth=8;
+ m.strokeRect(1840,70,460,650);m.beginPath();m.moveTo(1840,395);m.lineTo(2300,395);m.stroke();
+ for(const [y,a,b] of [[395,0,7],[70,0,Math.PI],[720,Math.PI,Math.PI*2]]){
+  m.beginPath();m.arc(2070,y,y===395?70:150,a,b);m.stroke();
+ }
+ for(const [type,x,y,w,h] of ITEMS){
+  if(type==='desk'){solid(x,y,w,h-10,'#b5562f');box(x+10,y+h-10,w-20,10,'#444');box(x+10,y+8,16,12,'#fff')}
+  else if(type==='lab'){
+   solid(x,y,w,h,'#a9674a');
+   const long=Math.max(w,h),colors=['#35d0c0','#e2476a','#4aa3ff','#7bd34a'];
+   for(let p=14,n=0;p<long-20;p+=44,n++){
+    const fx=w>h?x+p:x+w/2-10,fy=w>h?y+10:y+p;
+    solid(fx+5,fy,12,16,'#dff6ff');solid(fx,fy+12,22,22,colors[n%4]);
+   }
+  }
+  else if(type==='canteen'){solid(x,y,w,h,'#aeb4ba');for(const p of [20,80]){box(x+p,y+14,22,22,'#fff');box(x+p+6,y+20,10,10,'#e59a2f')}}
+  else if(type==='shelf'){
+   solid(x,y,w,h,'#6b3f1d');
+   ['#e74c3c','#3498db','#2ecc71','#f1c40f'].forEach((cc,i)=>{for(let p=i*6+6;p<w-8;p+=26)box(x+p,y+5,5,h-10,cc)});
+  }
+  else if(type==='locker'){solid(x,y,w,h,'#3d8b93');box(x+w-12,y+10,4,8,'#cde')}
+  else if(type==='sofa'){solid(x,y,w,h,'#c9a227');box(x+6,y+6,w-12,h-12,'#e0bb3a')}
+  else if(type==='toilet'){solid(x+4,y,32,18,'#fff');solid(x+8,y+16,24,30,'#eef')}
+  else if(type==='goal'){solid(x,y,w,h,'#ddd');m.fillStyle='#555';for(let p=8;p<w-6;p+=12)m.fillRect(x+p,y+6,3,h-12)}
+  else if(type==='bench')solid(x,y,w,h,'#8a5a2b');
+  else{solid(x,y,w,h,'#9aa5ad');box(x+10,y+10,24,18,'#333');box(x+w-34,y+10,22,22,'#e2476a')}
+ }
+ for(const [x,y,w,h] of WALLS){box(x,y,w,h,'#4a6da8');box(x+4,y+4,Math.max(0,w-8),Math.max(0,h-8),'#dfe4f5')}
+ for(const [x,y] of [[240,4],[240,424],[240,824],[2040,1184],[2040,1584],[1100,4]]){
+  solid(x,y,150,26,'#2f4d6e');box(x+16,y+9,70,3,'#fff');box(x+100,y+14,30,3,'#fff');
+ }
+ m.textAlign='center';m.font='bold 26px monospace';
+ for(const [text,x,y] of [
+  ['CLASS A',310,70],['CLASS B',310,470],['CLASS C',310,870],
+  ['CLASS D',2120,1250],['CLASS E',2120,1650],['SCIENCE LAB',1180,70],
+  ['LIBRARY',1200,910],['GYM',2070,300],['CANTEEN',400,1455],
+  ['KITCHEN',400,1850],['TOILETS',300,1370],['CHANGING ROOM',2120,830],
+  ['LOUNGE',1270,1565],['HALL',900,1240]
+ ]){
+  m.fillStyle='#000';m.fillText(text,x+2,y+2);m.fillStyle='#fff';m.fillText(text,x,y);
+ }
+})();
+
+function draw(){
+ if(c.width!==innerWidth||c.height!==innerHeight){c.width=innerWidth;c.height=innerHeight}
+ g.fillStyle='#0d0f14';g.fillRect(0,0,c.width,c.height);
+ if(!me)return;
+ const z=Math.min(1,Math.max(.6,Math.min(c.width,c.height)/700));
+ g.save();g.translate(c.width/2,c.height/2);g.scale(z,z);g.translate(-me.x,-me.y);
+ g.imageSmoothingEnabled=false;g.drawImage(school,0,0);
+ for(const b of books){
+  g.fillStyle='#000';g.fillRect(b.x-12,b.y-14,24,28);
+  g.fillStyle='#2e86de';g.fillRect(b.x-9,b.y-11,18,22);
+  g.fillStyle='#fff';g.fillRect(b.x-5,b.y-7,10,3);
+ }
+ g.textAlign='center';g.font='bold 15px monospace';
+ const tag=(text,x,y)=>{g.fillStyle='#000';g.fillText(text,x+1,y+1);g.fillStyle='#fff';g.fillText(text,x,y)};
+ const everyone=[{a:me,look:STUDENT,u:2.6,name:'You'},...teachers.map(t=>({a:t,look:t.look,u:3.1,name:t.look.name+(t.rest>0?' (wait)':'')}))];
+ for(const p of everyone.sort((m,n)=>m.a.y-n.a.y)){
+  if(p.a===me&&boost>0){g.fillStyle='rgba(255,210,63,.5)';g.fillRect(me.x-20,me.y+14,40,14)}
+  person(p.a,p.look,p.u);tag(p.name,p.a.x,p.a.y-19*p.u);
+ }
+ g.restore();
+ const s=Math.max(0,Math.floor(elapsed));
+ g.fillStyle='rgba(0,0,0,.7)';g.fillRect(0,0,c.width,56);
+ g.fillStyle='#fff';g.font='bold 18px monospace';
+ g.textAlign='left';g.fillText(`Score ${score}`,10,24);
+ g.fillText(boost>0?'BOOST!':wait>0?`Boost in ${Math.ceil(wait)}s`:'Boost ready (R)',10,46);
+ g.textAlign='right';g.fillText(`SURVIVED ${formatPlayTime(s)}`,c.width-10,24);
+ g.fillText(`TEACHERS: ${teachers.length}`,c.width-10,46);
+ if(message.time>0){
+  g.textAlign='center';g.font=`bold ${Math.min(24,c.width/20)}px monospace`;
+  g.fillStyle='#000';g.fillText(message.text,c.width/2+2,92);
+  g.fillStyle='#ff5c5c';g.fillText(message.text,c.width/2,90);
+ }
+}
+
+function loop(t){
+ const dt=Math.min(.033,(t-last)/1000||0);last=t;
+ if(running)update(dt);
+ draw();requestAnimationFrame(loop);
+}
+
+addEventListener('keydown',e=>{
+ keys[e.code]=true;
+ if(e.code==='KeyR')useBoost();
+ if(e.code.startsWith('Arrow'))e.preventDefault();
+});
+addEventListener('keydown',e=>{if(e.code==='Enter'&&!running){e.preventDefault();start()}});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>keys={});
+c.addEventListener('pointerdown',e=>{drag={sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY};c.setPointerCapture(e.pointerId)});
+c.addEventListener('pointermove',e=>{if(drag){drag.x=e.clientX;drag.y=e.clientY}});
+for(const n of ['pointerup','pointercancel'])c.addEventListener(n,()=>drag=null);
+$('boost').onpointerdown=useBoost;
+$('start').onclick=start;
+
+// ACCOUNT
+let authMode='signup';
+const USERS_KEY='lasalleArenaUsers_v1';
+const SESSION_KEY='lasalleArenaSignedIn_v1';
+const LEADERBOARD_KEY='lasalleArenaLeaderboard_v1';
+let activeUser='';
+const authMsg=$('authMsg');
+
+function showAuth(){
+ $('auth').style.display='flex';
+ $('menu').style.display='none';
+ $('logout').style.display='none';
+}
+function enterGame(user){
+ activeUser=user;
+ localStorage.setItem(SESSION_KEY,user);
+ $('auth').style.display='none';
+ $('menu').style.display='flex';
+ $('logout').style.display='block';
+ $('info').innerHTML=`Welcome, <b>${safeText(user)}</b>! ENDLESS MODE<br>Survive as long as you can. Collect books for points.<br>No revives. Teacher catches you = GAME OVER.<br>Move: WASD, arrows or drag. Boost: R`;
+ $('start').textContent='START ENDLESS';
+}
+function setAuthMode(mode){
+ authMode=mode;
+ $('authTitle').textContent=mode==='signup'?'CREATE ACCOUNT':'LOG IN';
+ $('authSubmit').textContent=mode==='signup'?'CREATE ACCOUNT':'LOG IN';
+ $('authSwitch').textContent=mode==='signup'?'I already have an account — LOG IN':'New player? CREATE ACCOUNT';
+ $('authPass').autocomplete=mode==='signup'?'new-password':'current-password';
+ authMsg.textContent='This preview saves accounts only in this browser.';
+}
+async function passwordHash(password){
+ const bytes=new TextEncoder().encode(password);
+ if(!crypto.subtle)throw new Error('Open this page using HTTPS or localhost for password hashing.');
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+
+// LEADERBOARDS
+function readLeaderboard(){
+ try{return JSON.parse(localStorage.getItem(LEADERBOARD_KEY)||'{}')}catch(e){return {}}
+}
+function formatPlayTime(seconds){
+ seconds=Math.max(0,Math.floor(Number(seconds)||0));
+ const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60),s=seconds%60;
+ if(h)return `${h}h ${m}m`;
+ if(m)return `${m}m ${s}s`;
+ return `${s}s`;
+}
+function saveLeaderboardResult(seconds){
+ if(!activeUser)return;
+ const data=readLeaderboard(),key=activeUser.toLowerCase();
+ const row=data[key]||{username:activeUser,highScore:0,bestSurvival:0,totalTime:0};
+ row.username=activeUser;
+ row.highScore=Math.max(Number(row.highScore)||0,Number(score)||0);
+ row.bestSurvival=Math.max(Number(row.bestSurvival)||0,seconds);
+ row.totalTime=(Number(row.totalTime)||0)+seconds;
+ data[key]=row;
+ try{localStorage.setItem(LEADERBOARD_KEY,JSON.stringify(data))}catch(e){}
+ renderLeaderboard();
+}
+function safeText(value){
+ return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function renderLeaderboard(){
+ const data=Object.values(readLeaderboard());
+ const groups=[
+  {title:'TOP SCORES',field:'highScore',format:v=>`${v} pts`},
+  {title:'TOP SURVIVAL TIME',field:'bestSurvival',format:formatPlayTime},
+  {title:'TOP TIME PLAYED',field:'totalTime',format:formatPlayTime}
+ ];
+ $('leaderboardPanel').innerHTML=
+  '<h2>LASALLE ARENA LEADERBOARDS</h2><div class="leaderGrid">'+
+  groups.map(group=>{
+   const rows=data.slice().sort((a,b)=>(Number(b[group.field])||0)-(Number(a[group.field])||0)).slice(0,10);
+   return `<section class="leaderCard"><h3>${group.title}</h3>${
+    rows.length?rows.map((r,i)=>`<div class="leaderRow"><span>${i+1}. ${safeText(r.username)}</span><span>${group.format(Number(r[group.field])||0)}</span></div>`).join(''):'<div class="leaderRow">No scores yet</div>'
+   }</section>`;
+  }).join('')+
+  '</div><p class="authNote">This preview saves rankings on this browser/device only. A worldwide leaderboard needs an online database.</p>';
+}
+$('leaderboardToggle').onclick=()=>{
+ const panel=$('leaderboardPanel');
+ const opening=panel.style.display!=='block';
+ if(opening)renderLeaderboard();
+ panel.style.display=opening?'block':'none';
+ $('leaderboardToggle').textContent=opening?'HIDE LEADERBOARD':'LEADERBOARD';
+};
+
+// SIGN UP AND LOGIN
+$('authSwitch').onclick=()=>setAuthMode(authMode==='signup'?'login':'signup');
+$('authSubmit').onclick=async()=>{
+ const username=$('authUser').value.trim();
+ const password=$('authPass').value;
+ if(!/^[a-zA-Z0-9_]{3,20}$/.test(username)){
+  authMsg.textContent='Username must be 3–20 letters, numbers or underscores.';return;
+ }
+ if(password.length<8){authMsg.textContent='Password must be at least 8 characters.';return}
+ if(!$('humanCheck').checked){authMsg.textContent='Please tick the human-check box.';return}
+ $('authSubmit').disabled=true;
+ try{
+  const users=JSON.parse(localStorage.getItem(USERS_KEY)||'{}');
+  const key=username.toLowerCase(),hash=await passwordHash(password);
+  if(authMode==='signup'){
+   if(users[key]){authMsg.textContent='That username is already taken. Try logging in.';return}
+   users[key]={username,hash};
+   localStorage.setItem(USERS_KEY,JSON.stringify(users));
+   enterGame(username);
+  }else{
+   if(!users[key]||users[key].hash!==hash){
+    authMsg.textContent='Incorrect username or password.';return;
+   }
+   enterGame(users[key].username);
+  }
+ }catch(e){authMsg.textContent='Account storage problem. Try opening the page on localhost or HTTPS.'}
+ finally{$('authSubmit').disabled=false}
+};
+$('googleBtn').onclick=()=>authMsg.textContent='Google sign-in is not connected yet. It needs Google OAuth and a secure server.';
+$('appleBtn').onclick=()=>authMsg.textContent='Apple sign-in is not connected yet. It needs Apple Sign-In and a secure server.';
+$('logout').onclick=()=>{
+ localStorage.removeItem(SESSION_KEY);
+ $('authPass').value='';
+ $('humanCheck').checked=false;
+ setAuthMode('login');
+ showAuth();
+};
+
+const savedUser=localStorage.getItem(SESSION_KEY);
+if(savedUser)enterGame(savedUser);
+else{setAuthMode('signup');showAuth()}
+
+renderLeaderboard();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
